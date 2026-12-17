@@ -21,6 +21,14 @@ import { resolveAgentConversation } from '../../../agent-conversations/agent-con
 import { readAgentConversation } from '../../../agent-conversations/agent-conversation-read'
 import { sendToAgentConversation } from '../../../agent-conversations/agent-conversation-send'
 import { waitForAgentSend } from '../../../agent-conversations/agent-conversation-wait'
+import {
+  attachAgentConversationModels,
+  readChatModel
+} from '../../../agent-conversations/agent-conversation-model'
+import {
+  conversationRecordReader,
+  readAgentSessionRecordStore
+} from '../../../orchestration/addressing/session-lineage/structured-session-lineage'
 
 // Listing reads every workspace's open agents, so no workspace page may hide one.
 const AGENT_LIST_WORKTREE_LIMIT = 10_000
@@ -33,13 +41,22 @@ export const AGENT_CONVERSATION_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: AgentListParams,
-    handler: async (params, { runtime }): Promise<AgentListResult> =>
-      projectAgentConversationList(
+    handler: async (params, { runtime }): Promise<AgentListResult> => {
+      const result = projectAgentConversationList(
         await runtime.getWorktreePs(AGENT_LIST_WORKTREE_LIMIT, true, false, params.worktreeId, {
           includeSidebarHidden: true
         }),
         params
       )
+      const store =
+        readAgentSessionRecordStore() ??
+        (await runtime
+          .openAgentSessionRecordStore()
+          .then(conversationRecordReader)
+          .catch(() => null))
+      await attachAgentConversationModels(result.agents, store)
+      return result
+    }
   }),
   defineMethod({
     name: 'agent.show',
@@ -48,10 +65,21 @@ export const AGENT_CONVERSATION_METHODS = [
     params: AgentShowParams,
     handler: async (params, { runtime }): Promise<AgentShowResult> => {
       const resolved = await resolveAgentConversation(runtime, params.id)
+      const places = await agentConversationPlaces(runtime, resolved)
+      const model =
+        resolved.kind === 'chat'
+          ? await readChatModel({ store: resolved.store, sessionId: resolved.record.sessionId })
+          : (places.find((place) => place.model !== null)?.model ?? null)
+      if (resolved.kind === 'chat') {
+        for (const place of places) {
+          place.model = model
+        }
+      }
       return {
         orcaSessionId: resolved.orcaSessionId,
         kind: resolved.kind,
-        places: await agentConversationPlaces(runtime, resolved)
+        model,
+        places
       }
     }
   }),

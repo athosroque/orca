@@ -11,6 +11,10 @@ import type {
   RuntimeWorktreePsResult
 } from '../../../shared/worktree/catalog/runtime-worktree-contracts'
 import { structuredAgentSessionIdFromTabId } from '../../../shared/agent-session/view/structured-agent-session-tab-id'
+import {
+  AGENT_MODEL_MAX_LENGTH,
+  normalizeOptionalField
+} from '../../../shared/agent-status/contracts/agent-status-field-normalization'
 import { resolveLineageRunningSession } from '../orchestration/addressing/session-lineage/structured-session-lineage'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import type { ResolvedAgentConversation } from './agent-conversation-address'
@@ -50,6 +54,7 @@ export function projectAgentConversationList(
         paneKey: row.paneKey,
         title: agentConversationTitle(row),
         lastAssistantMessage: row.lastAssistantMessage,
+        model: null,
         updatedAt: row.updatedAt
       })
     }
@@ -127,6 +132,7 @@ export async function agentConversationPlaces(
       paneKey: status.paneKey,
       title,
       lastAssistantMessage: status.lastAssistantMessage ?? null,
+      model: normalizeOptionalField(status.model, AGENT_MODEL_MAX_LENGTH) ?? null,
       updatedAt: status.evidenceObservedAt ?? status.receivedAt
     }
   })
