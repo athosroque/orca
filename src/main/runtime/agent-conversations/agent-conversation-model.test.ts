@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentConversationRow } from '../../../shared/agent-conversations/agent-conversation-contracts'
 import { agentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
@@ -62,10 +65,32 @@ function installLiveModelAndEffort(
   } as unknown as StructuredAgentSessionHost)
 }
 
-afterEach(() => {
+let tempRoot: string | undefined
+
+afterEach(async () => {
   setStructuredAgentSessionHost(null)
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  if (tempRoot) {
+    await rm(tempRoot, { recursive: true, force: true })
+    tempRoot = undefined
+  }
 })
+
+async function writeOpenCodeConfig(models: Record<string, unknown>): Promise<void> {
+  tempRoot = await mkdtemp(join(tmpdir(), 'orca-chat-effort-'))
+  const file = join(tempRoot, 'opencode.json')
+  const provider: Record<string, { models: Record<string, unknown> }> = {}
+  for (const [id, config] of Object.entries(models)) {
+    const slash = id.indexOf('/')
+    const providerId = id.slice(0, slash)
+    const modelKey = id.slice(slash + 1)
+    ;(provider[providerId] ??= { models: {} }).models[modelKey] = config
+  }
+  await writeFile(file, JSON.stringify({ provider }))
+  vi.stubEnv('OPENCODE_CONFIG', file)
+  vi.stubEnv('OPENCODE_CONFIG_CONTENT', '')
+}
 
 describe('chat model resolution', () => {
   it("prefers the live child's currentModelId over the saved option", async () => {
@@ -132,10 +157,106 @@ describe('chat effort resolution', () => {
 
     await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
       model: 'opencode-go/deepseek-v4.1-flash',
-      effort: 'high'
+      effort: 'high',
+      effortSource: 'reported'
     })
     expect(live).toHaveBeenCalledTimes(1)
     expect(live).toHaveBeenCalledWith(LIVE)
+  })
+
+  it('normalizes an OpenCode live default effort from its config without changing the model', async () => {
+    await writeOpenCodeConfig({
+      'opencode-go/default-live': {
+        variants: { default: { reasoningEffort: 'max' } }
+      }
+    })
+    installLiveModelAndEffort(async () => ({
+      model: 'opencode-go/default-live',
+      effort: 'default'
+    }))
+    const store = reader([
+      record(LIVE, { model: 'saved/model', effort: 'low' }, { provider: 'opencode' })
+    ])
+
+    await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
+      model: 'opencode-go/default-live',
+      effort: 'max',
+      effortSource: 'default'
+    })
+  })
+
+  it('normalizes a saved OpenCode default effort from model options and reasoningEffort fallbacks', async () => {
+    await writeOpenCodeConfig({
+      'opencode-go/default-saved-options': {
+        variants: { default: {} },
+        options: { reasoningEffort: 'high' }
+      },
+      'opencode-go/default-saved-field': { reasoningEffort: 'xhigh' }
+    })
+    installLiveModelAndEffort(async () => ({ model: null, effort: null }))
+    const store = reader([
+      record(
+        LIVE,
+        { model: 'opencode-go/default-saved-options', effort: 'default' },
+        { provider: 'opencode' }
+      ),
+      record(
+        SUCCESSOR,
+        { model: 'opencode-go/default-saved-field', effort: 'default' },
+        { provider: 'opencode2' }
+      )
+    ])
+
+    await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
+      model: 'opencode-go/default-saved-options',
+      effort: 'high',
+      effortSource: 'default'
+    })
+    await expect(readChatModelAndEffort({ store, sessionId: SUCCESSOR })).resolves.toEqual({
+      model: 'opencode-go/default-saved-field',
+      effort: 'xhigh',
+      effortSource: 'default'
+    })
+  })
+
+  it('keeps default and source default when OpenCode config has no usable effort', async () => {
+    tempRoot = await mkdtemp(join(tmpdir(), 'orca-chat-effort-missing-'))
+    vi.stubEnv('OPENCODE_CONFIG', join(tempRoot, 'missing.json'))
+    vi.stubEnv('OPENCODE_CONFIG_CONTENT', '{ not valid jsonc')
+    installLiveModelAndEffort(async () => ({
+      model: 'opencode-go/no-config-model',
+      effort: 'default'
+    }))
+    const store = reader([record(LIVE, {}, { provider: 'opencode' })])
+
+    await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
+      model: 'opencode-go/no-config-model',
+      effort: 'default',
+      effortSource: 'default'
+    })
+  })
+
+  it('keeps an explicit OpenCode live effort as reported and non-OpenCode default as picked', async () => {
+    installLiveModelAndEffort(async (sessionId) =>
+      sessionId === LIVE
+        ? { model: 'opencode-go/explicit-live', effort: 'max' }
+        : { model: 'other/model', effort: 'default' }
+    )
+    const store = reader([
+      record(LIVE, { effort: 'low' }, { provider: 'opencode' }),
+      record(SUCCESSOR, { effort: 'low' })
+    ])
+
+    await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
+      model: 'opencode-go/explicit-live',
+      effort: 'max',
+      effortSource: 'reported'
+    })
+    await expect(readChatModelAndEffort({ store, sessionId: SUCCESSOR })).resolves.toEqual({
+      model: 'other/model',
+      effort: 'default',
+      effortSource: 'reported'
+    })
   })
 
   it('uses the persisted options.effort of a closed or resumed chat when no live child runs', async () => {
@@ -144,7 +265,8 @@ describe('chat effort resolution', () => {
 
     await expect(readChatModelAndEffort({ store, sessionId: LIVE })).resolves.toEqual({
       model: 'opencode-go/glm-5.3',
-      effort: 'medium'
+      effort: 'medium',
+      effortSource: 'saved'
     })
   })
 
@@ -154,7 +276,8 @@ describe('chat effort resolution', () => {
 
     await expect(readChatModelAndEffort({ store, sessionId: UNKNOWN })).resolves.toEqual({
       model: 'saved/model',
-      effort: null
+      effort: null,
+      effortSource: null
     })
     await expect(readChatModel({ store, sessionId: UNKNOWN })).resolves.toBe('saved/model')
     expect(chatEffortFrom({})).toBeNull()
@@ -183,7 +306,8 @@ describe('chat effort resolution', () => {
     installLiveModelAndEffort(async () => ({ model: null, effort: null }))
     await expect(readChatModelAndEffort({ store: storeFor(), sessionId: ROOT })).resolves.toEqual({
       model: 'restored-model',
-      effort: 'high'
+      effort: 'high',
+      effortSource: 'saved'
     })
 
     const live = vi.fn(async (sessionId: string) => ({
@@ -193,12 +317,50 @@ describe('chat effort resolution', () => {
     installLiveModelAndEffort(live)
     await expect(readChatModelAndEffort({ store: storeFor(), sessionId: ROOT })).resolves.toEqual({
       model: 'restored-model',
-      effort: 'max'
+      effort: 'max',
+      effortSource: 'reported'
     })
     expect(live).toHaveBeenCalledWith(SUCCESSOR)
   })
 
-  it('leaves effort null for terminal agents', async () => {
+  it('normalizes an OpenCode default sentinel on the running /clear successor', async () => {
+    await writeOpenCodeConfig({
+      'opencode-go/default-clear': {
+        variants: { default: { reasoningEffort: 'max' } }
+      }
+    })
+    const store = reader([
+      record(
+        ROOT,
+        { model: 'old-model', effort: 'low' },
+        {
+          provider: 'opencode',
+          conversationCommand: {
+            command: 'clear',
+            phase: 'committed',
+            state: 'completed',
+            replacementSessionId: SUCCESSOR,
+            operationId: 'clear-1',
+            callerKey: 'test'
+          }
+        }
+      ),
+      record(
+        SUCCESSOR,
+        { model: 'opencode-go/default-clear', effort: 'default' },
+        { provider: 'opencode' }
+      )
+    ])
+    installLiveModelAndEffort(async () => ({ model: null, effort: null }))
+
+    await expect(readChatModelAndEffort({ store, sessionId: ROOT })).resolves.toEqual({
+      model: 'opencode-go/default-clear',
+      effort: 'max',
+      effortSource: 'default'
+    })
+  })
+
+  it('leaves effort and effortSource null for terminal agents', async () => {
     const rows: AgentConversationRow[] = [
       {
         orcaSessionId: null,
@@ -212,11 +374,12 @@ describe('chat effort resolution', () => {
         lastAssistantMessage: null,
         model: null,
         effort: null,
+        effortSource: null,
         updatedAt: 1
       }
     ]
 
     await attachAgentConversationModels(rows, null)
-    expect(rows[0]).toMatchObject({ model: null, effort: null })
+    expect(rows[0]).toMatchObject({ model: null, effort: null, effortSource: null })
   })
 })

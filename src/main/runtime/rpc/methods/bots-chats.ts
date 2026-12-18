@@ -7,7 +7,10 @@ import {
   AGENT_MODEL_MAX_LENGTH,
   normalizeOptionalField
 } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
-import { readChatModelAndEffort } from '../../agent-conversations/agent-conversation-model'
+import {
+  readChatModelAndEffort,
+  savedChatEffortSource
+} from '../../agent-conversations/agent-conversation-model'
 import { botHomeRoots, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import type { AgentSessionConversationView } from '../../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { BotRosterEntry } from '../../../../shared/bot-roster'
@@ -191,16 +194,14 @@ export async function readBotChats(
   const store = readAgentSessionRecordStore()
   await Promise.all(
     rows.map(async (row) => {
-      if (row.closed) {
-        return
-      }
-      const { model, effort } = await readChatModelAndEffort({ store, sessionId: row.id })
-      if (model !== null) {
-        row.model = model
-      }
-      if (effort !== null) {
-        row.effort = effort
-      }
+      const read = await readChatModelAndEffort({
+        store,
+        sessionId: row.id,
+        ...(row.closed ? { liveModel: async () => null } : {})
+      })
+      row.model = read.model ?? row.model
+      row.effort = read.effort ?? row.effort
+      row.effortSource = read.effort !== null ? read.effortSource : row.effortSource
     })
   )
   return rows
@@ -271,6 +272,7 @@ export function botChatRecordRow(
   const id = rootOf(record.sessionId)
   const turn = record.lastTurn
   const homeOf = homeRoots.get(id)
+  const effort = normalizeOptionalField(record.options?.effort, AGENT_MODEL_MAX_LENGTH) ?? null
   return {
     id,
     title: record.conversationName ?? null,
@@ -278,7 +280,8 @@ export function botChatRecordRow(
     lastAsked: turn?.prompt ?? null,
     lastSaid: turn?.reply ?? null,
     model: normalizeOptionalField(record.options?.model, AGENT_MODEL_MAX_LENGTH) ?? null,
-    effort: normalizeOptionalField(record.options?.effort, AGENT_MODEL_MAX_LENGTH) ?? null,
+    effort,
+    effortSource: savedChatEffortSource(record, effort),
     home: homeOf !== undefined,
     ...(homeOf ? { homeOf } : {})
   }

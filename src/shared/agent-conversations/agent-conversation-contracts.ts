@@ -3,6 +3,9 @@ import type { RuntimeListingHostScope } from '../execution-host/runtime-listing-
 
 export type AgentConversationKind = 'chat' | 'terminal'
 
+/** Where a chat's `effort` came from: the running agent, OpenCode's resolved `default`, or saved options. */
+export type AgentConversationEffortSource = 'reported' | 'default' | 'saved'
+
 /** One open agent, chat or terminal, as `orca agent list` shows it. */
 export type AgentConversationRow = {
   /** The conversation's Orca session ID (a chat's /clear root); null for a terminal agent the
@@ -23,6 +26,8 @@ export type AgentConversationRow = {
   model: string | null
   /** The chat's current reasoning effort when the running agent reports one; null for terminal agents, when unknown, or from an older host. */
   effort: string | null
+  /** Where `effort` came from; null when effort is null, for terminal agents, or from an older host. */
+  effortSource: AgentConversationEffortSource | null
   updatedAt: number
 }
 
@@ -40,6 +45,8 @@ export type AgentShowResult = {
   model: string | null
   /** The chat's current reasoning effort when the running agent reports one; null for terminal agents or when unknown. */
   effort: string | null
+  /** Where `effort` came from; null when effort is null or for terminal agents. */
+  effortSource: AgentConversationEffortSource | null
   /** Open places, each with the same title and last reply as its `list` row. */
   places: AgentConversationRow[]
 }

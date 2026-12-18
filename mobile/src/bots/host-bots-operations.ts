@@ -226,7 +226,7 @@ export const botOwnChatsRead = bindDeferredRpcOperation(
 )
 
 // A chat the list can't read is dropped, not the bot's others.
-const botChatRowSchema = z.looseObject({
+export const botChatRowSchema = z.looseObject({
   id: z.string().min(1),
   title: z.string().nullable(),
   lastActivityAt: z.number(),
@@ -240,6 +240,12 @@ const botChatRowSchema = z.looseObject({
     .catch(null),
   effort: z
     .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null)
+    .catch(null),
+  effortSource: z
+    .enum(['reported', 'default', 'saved'])
     .nullable()
     .optional()
     .transform((value) => value ?? null)

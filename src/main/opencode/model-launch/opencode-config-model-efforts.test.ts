@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyConfigModelEfforts } from '../../acp/discovery/acp-model-discovery-policy'
-import { readOpenCodeConfigModelEfforts } from './opencode-config-model-efforts'
+import {
+  readOpenCodeConfigDefaultEfforts,
+  readOpenCodeConfigModelEfforts
+} from './opencode-config-model-efforts'
 
 const vals = (choices?: readonly { value: string }[]) => choices?.map((c) => c.value).join(',')
 const glmCfg = (effort: string[]) =>
@@ -115,6 +118,90 @@ describe('readOpenCodeConfigModelEfforts', () => {
         'unknown-or-empty'
       )
       expect([vals(v1[0].efforts), vals(v1[1].efforts)]).toEqual(['max', 'low,max,default'])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('readOpenCodeConfigDefaultEfforts', () => {
+  it('resolves the effective effort from the default variant, then model options/reasoningEffort, in precedence order', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-opencode-default-effort-'))
+    try {
+      const home = join(root, 'home')
+      const workspace = join(root, 'work', 'repo')
+      await mkdir(join(home, '.config', 'opencode'), { recursive: true })
+      await mkdir(workspace, { recursive: true })
+      await writeFile(
+        join(home, '.config', 'opencode', 'opencode.jsonc'),
+        JSON.stringify({
+          provider: {
+            p: {
+              models: {
+                m: {
+                  variants: { default: { reasoningEffort: 'low' } },
+                  options: { reasoningEffort: 'medium' }
+                },
+                inherit: { variants: { default: { reasoningEffort: 'low' } } },
+                fallbackOptions: {
+                  variants: { default: {} },
+                  options: { reasoningEffort: 'high' }
+                },
+                fallbackField: { reasoningEffort: 'xhigh' },
+                blank: { variants: { default: { reasoningEffort: '   ' } }, reasoningEffort: '' },
+                bad: { variants: { default: { reasoningEffort: 123 } } }
+              }
+            }
+          },
+          providers: {
+            routerai: {
+              models: {
+                'z-ai/glm': { variants: [{ id: 'default', reasoningEffort: 'max' }] }
+              }
+            }
+          }
+        })
+      )
+      await writeFile(
+        join(workspace, 'opencode.json'),
+        JSON.stringify({
+          provider: {
+            p: {
+              models: {
+                m: { variants: { default: { reasoningEffort: 'max' } } },
+                inherit: { options: { reasoningEffort: 'high' } },
+                inline: { variants: { default: { reasoningEffort: 'low' } } }
+              }
+            }
+          }
+        })
+      )
+      const efforts = await readOpenCodeConfigDefaultEfforts({
+        env: {
+          HOME: home,
+          USERPROFILE: home,
+          XDG_CONFIG_HOME: join(home, '.config'),
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({
+            provider: {
+              p: {
+                models: {
+                  inline: { variants: { default: { reasoningEffort: 'xhigh' } } }
+                }
+              }
+            }
+          })
+        },
+        homePath: home,
+        directory: workspace
+      })
+      expect(Object.fromEntries(efforts)).toEqual({
+        'p/m': 'max',
+        'p/inherit': 'low',
+        'p/fallbackOptions': 'high',
+        'p/fallbackField': 'xhigh',
+        'p/inline': 'xhigh',
+        'routerai/z-ai/glm': 'max'
+      })
     } finally {
       await rm(root, { recursive: true, force: true })
     }
