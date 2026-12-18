@@ -7,7 +7,7 @@ import {
   AGENT_MODEL_MAX_LENGTH,
   normalizeOptionalField
 } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
-import { readChatModel } from '../../agent-conversations/agent-conversation-model'
+import { readChatModelAndEffort } from '../../agent-conversations/agent-conversation-model'
 import { botHomeRoots, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import type { AgentSessionConversationView } from '../../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { BotRosterEntry } from '../../../../shared/bot-roster'
@@ -194,9 +194,12 @@ export async function readBotChats(
       if (row.closed) {
         return
       }
-      const model = await readChatModel({ store, sessionId: row.id })
+      const { model, effort } = await readChatModelAndEffort({ store, sessionId: row.id })
       if (model !== null) {
         row.model = model
+      }
+      if (effort !== null) {
+        row.effort = effort
       }
     })
   )
@@ -275,6 +278,7 @@ export function botChatRecordRow(
     lastAsked: turn?.prompt ?? null,
     lastSaid: turn?.reply ?? null,
     model: normalizeOptionalField(record.options?.model, AGENT_MODEL_MAX_LENGTH) ?? null,
+    effort: normalizeOptionalField(record.options?.effort, AGENT_MODEL_MAX_LENGTH) ?? null,
     home: homeOf !== undefined,
     ...(homeOf ? { homeOf } : {})
   }

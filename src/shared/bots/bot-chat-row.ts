@@ -12,6 +12,8 @@ export type BotChatRow = {
   lastSaid: string | null
   /** The chat's current model (`currentModelId`) or saved model; null when unknown or from an older host. */
   model: string | null
+  /** The chat's current reasoning effort when the running agent reports one, or saved effort; null when unknown or from an older host. */
+  effort: string | null
   /** A Home Chat: its owner's, which `--to bot:<name>` without --chat reaches, or a teammate's. */
   home: boolean
   /** Whose Home Chat it is; absent for any other chat, and from older hosts. */

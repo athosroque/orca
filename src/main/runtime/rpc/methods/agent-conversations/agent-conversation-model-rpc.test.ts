@@ -12,6 +12,7 @@ import { partialRuntimeStore } from '../../../construction/test-context/runtime-
 import { scaleRecord } from '../../../agent-session/records/agent-session-scale.test-fixture'
 import type { StructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import { setStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { agentHookServer } from '../../../../agent-hooks/server/agent-hook-server'
 import { RpcDispatcher } from '../../dispatcher'
 
 vi.mock('electron', () => ({
@@ -48,7 +49,9 @@ function chatRecord(
 
 function installHost(
   records: readonly AgentSessionConversationView[],
-  liveModel: (sessionId: string) => Promise<string | null>
+  liveModelAndEffort: (
+    sessionId: string
+  ) => Promise<{ model: string | null; effort: string | null }>
 ) {
   const byId = new Map(records.map((record) => [record.sessionId, record]))
   const store = {
@@ -58,10 +61,10 @@ function installHost(
     latestClearedFrom: () => null,
     listClearedFrom: () => []
   }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the code under test reads only deps.store and reads.liveModel.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the code under test reads only deps.store and reads.liveModelAndEffort.
   setStructuredAgentSessionHost({
     deps: { store },
-    reads: { liveModel }
+    reads: { liveModelAndEffort }
   } as unknown as StructuredAgentSessionHost)
 }
 
@@ -81,11 +84,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('agent list/show model field', () => {
-  it("includes the live chat's currentModelId and keeps every existing list field", async () => {
-    installHost([chatRecord(LIVE, { model: 'saved/model' })], async (sessionId) =>
-      sessionId === LIVE ? 'opencode-go/deepseek-v4.1-flash' : null
+describe('agent list/show model and effort fields', () => {
+  it("includes the live chat's current model and effort and keeps every existing list field", async () => {
+    const live = vi.fn(async (sessionId: string) =>
+      sessionId === LIVE
+        ? { model: 'opencode-go/deepseek-v4.1-flash', effort: 'high' }
+        : { model: null, effort: null }
     )
+    installHost([chatRecord(LIVE, { model: 'saved/model', effort: 'low' })], live)
     const runtime = new OrcaRuntimeService(partialRuntimeStore())
     vi.spyOn(runtime, 'getWorktreePs').mockResolvedValue(
       fake({
@@ -139,15 +145,38 @@ describe('agent list/show model field', () => {
       title: 'Lead chat',
       lastAssistantMessage: 'done',
       model: 'opencode-go/deepseek-v4.1-flash',
+      effort: 'high',
       updatedAt: 2
     })
+    expect(live).toHaveBeenCalledTimes(1)
   })
 
-  it("includes the live chat's currentModelId in agent show", async () => {
-    installHost([chatRecord(LIVE, { model: 'saved/model' })], async (sessionId) =>
-      sessionId === LIVE ? 'openai/gpt-live' : null
+  it("includes the live chat's current model and effort in agent show and its places", async () => {
+    const live = vi.fn(async (sessionId: string) =>
+      sessionId === LIVE
+        ? { model: 'openai/gpt-live', effort: 'max' }
+        : { model: null, effort: null }
     )
+    installHost([chatRecord(LIVE, { model: 'saved/model', effort: 'low' })], live)
     const runtime = new OrcaRuntimeService(partialRuntimeStore())
+    const paneKey = chatPaneKey(LIVE)
+    vi.spyOn(agentHookServer, 'getPublicStatusSnapshotForPane').mockImplementation((key) =>
+      key === paneKey
+        ? [
+            fake({
+              paneKey,
+              worktreeId: 'workspace-1',
+              connectionId: null,
+              structuredHost: { kind: 'local' },
+              state: 'working',
+              agentType: 'opencode',
+              prompt: '',
+              receivedAt: 1,
+              stateStartedAt: 1
+            })
+          ]
+        : []
+    )
 
     const result = fake<AgentShowResult>(
       await dispatch('agent.show', { id: `orca_session_id:${LIVE}` }, runtime)
@@ -156,12 +185,20 @@ describe('agent list/show model field', () => {
       orcaSessionId: LIVE,
       kind: 'chat',
       model: 'openai/gpt-live',
-      places: []
+      effort: 'max'
+    })
+    expect(result.places).toHaveLength(1)
+    expect(result.places[0]).toMatchObject({
+      model: 'openai/gpt-live',
+      effort: 'max'
     })
   })
 
-  it('returns the persisted model of a closed/resumed chat in agent show', async () => {
-    installHost([chatRecord(CLOSED, { model: 'opencode-go/glm-5.3' })], async () => null)
+  it('returns the persisted model and effort of a closed/resumed chat in agent show', async () => {
+    installHost(
+      [chatRecord(CLOSED, { model: 'opencode-go/glm-5.3', effort: 'medium' })],
+      async () => ({ model: null, effort: null })
+    )
     const runtime = new OrcaRuntimeService(partialRuntimeStore())
 
     const result = fake<AgentShowResult>(await dispatch('agent.show', { id: CLOSED }, runtime))
@@ -169,15 +206,21 @@ describe('agent list/show model field', () => {
       orcaSessionId: CLOSED,
       kind: 'chat',
       model: 'opencode-go/glm-5.3',
+      effort: 'medium',
       places: []
     })
   })
 
-  it('returns model null in agent show when the chat model is unknown', async () => {
-    installHost([chatRecord(UNKNOWN)], async () => null)
+  it('returns model and effort null in agent show when the chat knows neither', async () => {
+    installHost([chatRecord(UNKNOWN)], async () => ({ model: null, effort: null }))
     const runtime = new OrcaRuntimeService(partialRuntimeStore())
 
     const result = fake<AgentShowResult>(await dispatch('agent.show', { id: UNKNOWN }, runtime))
-    expect(result).toMatchObject({ orcaSessionId: UNKNOWN, kind: 'chat', model: null })
+    expect(result).toMatchObject({
+      orcaSessionId: UNKNOWN,
+      kind: 'chat',
+      model: null,
+      effort: null
+    })
   })
 })

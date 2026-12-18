@@ -21,6 +21,8 @@ export type AgentConversationRow = {
   lastAssistantMessage: string | null
   /** The current model (`currentModelId`) of a chat, or the hook-reported model of a terminal agent; null when unknown or from an older host. */
   model: string | null
+  /** The chat's current reasoning effort when the running agent reports one; null for terminal agents, when unknown, or from an older host. */
+  effort: string | null
   updatedAt: number
 }
 
@@ -36,6 +38,8 @@ export type AgentShowResult = {
   kind: AgentConversationKind
   /** The chat's current model (`currentModelId`), or the terminal agent's hook-reported model; null when unknown. */
   model: string | null
+  /** The chat's current reasoning effort when the running agent reports one; null for terminal agents or when unknown. */
+  effort: string | null
   /** Open places, each with the same title and last reply as its `list` row. */
   places: AgentConversationRow[]
 }

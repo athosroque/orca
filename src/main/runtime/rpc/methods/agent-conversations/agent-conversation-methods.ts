@@ -23,7 +23,7 @@ import { sendToAgentConversation } from '../../../agent-conversations/agent-conv
 import { waitForAgentSend } from '../../../agent-conversations/agent-conversation-wait'
 import {
   attachAgentConversationModels,
-  readChatModel
+  readChatModelAndEffort
 } from '../../../agent-conversations/agent-conversation-model'
 import {
   conversationRecordReader,
@@ -66,19 +66,28 @@ export const AGENT_CONVERSATION_METHODS = [
     handler: async (params, { runtime }): Promise<AgentShowResult> => {
       const resolved = await resolveAgentConversation(runtime, params.id)
       const places = await agentConversationPlaces(runtime, resolved)
-      const model =
+      const chat =
         resolved.kind === 'chat'
-          ? await readChatModel({ store: resolved.store, sessionId: resolved.record.sessionId })
-          : (places.find((place) => place.model !== null)?.model ?? null)
+          ? await readChatModelAndEffort({
+              store: resolved.store,
+              sessionId: resolved.record.sessionId
+            })
+          : null
+      const model = chat
+        ? chat.model
+        : (places.find((place) => place.model !== null)?.model ?? null)
+      const effort = chat ? chat.effort : null
       if (resolved.kind === 'chat') {
         for (const place of places) {
           place.model = model
+          place.effort = effort
         }
       }
       return {
         orcaSessionId: resolved.orcaSessionId,
         kind: resolved.kind,
         model,
+        effort,
         places
       }
     }
