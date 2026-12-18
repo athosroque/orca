@@ -76,6 +76,7 @@ function RightSidebarInner(): React.JSX.Element {
   const rightSidebarShortcut = useShortcutLabel('sidebar.right.toggle')
   const rightSidebarOpen = useAppStoreKey('rightSidebarOpen')
   const rightSidebarTab = useAppStoreKey('rightSidebarTab')
+  const publishedEffectiveTab = useAppStoreKey('rightSidebarEffectiveTab')
   const routeRequestId = useAppStoreKey('rightSidebarRouteRequestId')
   const routeFocusesVaultSearch = useAppStoreKey('rightSidebarRouteFocusesVaultSearch')
   const settingsFocusRequested = useAppStoreKey('aiVaultSearchFocusRequested')
@@ -207,7 +208,14 @@ function RightSidebarInner(): React.JSX.Element {
   // open/closed switch so a kept panel survives closing the sidebar. A pending shared-agent open
   // takes the panel space instead, so the plugin panel is hidden (and kept if it opted in).
   const showsPanels = rightSidebarOpen && !creatingWorktree && !pendingBot
-  const shownPluginPanel = shownPluginPanelTab(showsPanels, effectiveTab)
+  const shownPluginPanel = shownPluginPanelTab(
+    showsPanels ||
+      (creatingWorktree &&
+        rightSidebarOpen &&
+        !pendingBot &&
+        effectiveTab === publishedEffectiveTab),
+    effectiveTab
+  )
   const panelContent = rightSidebarOpen ? (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden scrollbar-sleek-parent">
       {pendingBot ? (
