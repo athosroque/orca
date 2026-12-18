@@ -55,6 +55,7 @@ export function projectAgentConversationList(
         title: agentConversationTitle(row),
         lastAssistantMessage: row.lastAssistantMessage,
         model: null,
+        effort: null,
         updatedAt: row.updatedAt
       })
     }
@@ -133,6 +134,7 @@ export async function agentConversationPlaces(
       title,
       lastAssistantMessage: status.lastAssistantMessage ?? null,
       model: normalizeOptionalField(status.model, AGENT_MODEL_MAX_LENGTH) ?? null,
+      effort: null,
       updatedAt: status.evidenceObservedAt ?? status.receivedAt
     }
   })

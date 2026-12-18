@@ -62,22 +62,22 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('bots.chats model field', () => {
-  it("adds each chat's live or saved model without breaking its existing fields", async () => {
+describe('bots.chats model and effort fields', () => {
+  it("adds each chat's live or saved model and effort without breaking its existing fields", async () => {
     const records = [
       homeRecord(LIVE, {
         title: 'Home',
         at: 300,
         prompt: 'oi',
         reply: 'olá',
-        options: { model: 'saved/model' }
+        options: { model: 'saved/model', effort: 'low' }
       }),
       homeRecord(CLOSED, {
         title: 'Closed chat',
         at: 200,
         prompt: 'old ask',
         reply: 'old reply',
-        options: { model: 'opencode-go/glm-5.3' }
+        options: { model: 'opencode-go/glm-5.3', effort: 'medium' }
       }),
       homeRecord(UNKNOWN, {
         title: 'Unknown chat',
@@ -95,13 +95,15 @@ describe('bots.chats model field', () => {
       latestClearedFrom: () => null,
       listClearedFrom: () => []
     }
-    const liveModel = vi.fn(async (sessionId: string) =>
-      sessionId === LIVE ? 'opencode-go/deepseek-v4.1-flash' : null
+    const live = vi.fn(async (sessionId: string) =>
+      sessionId === LIVE
+        ? { model: 'opencode-go/deepseek-v4.1-flash', effort: 'high' }
+        : { model: null, effort: null }
     )
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the code under test reads only deps.store and reads.liveModel.
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the code under test reads only deps.store and reads.liveModelAndEffort.
     setStructuredAgentSessionHost({
       deps: { store },
-      reads: { liveModel }
+      reads: { liveModelAndEffort: live }
     } as unknown as StructuredAgentSessionHost)
     const bot = fake<Bot>({
       id: BOT_ID,
@@ -137,6 +139,7 @@ describe('bots.chats model field', () => {
       lastAsked: 'oi',
       lastSaid: 'olá',
       model: 'opencode-go/deepseek-v4.1-flash',
+      effort: 'high',
       home: true,
       homeOf: 'owner',
       self: false,
@@ -148,6 +151,7 @@ describe('bots.chats model field', () => {
       lastAsked: 'old ask',
       lastSaid: 'old reply',
       model: 'opencode-go/glm-5.3',
+      effort: 'medium',
       home: false,
       self: false,
       closed: true,
@@ -156,10 +160,11 @@ describe('bots.chats model field', () => {
     expect(result.chats.find((row) => row.id === UNKNOWN)).toMatchObject({
       title: 'Unknown chat',
       model: null,
+      effort: null,
       self: false,
       closed: false
     })
-    expect(liveModel).toHaveBeenCalledWith(LIVE)
-    expect(liveModel).not.toHaveBeenCalledWith(CLOSED)
+    expect(live).toHaveBeenCalledWith(LIVE)
+    expect(live).not.toHaveBeenCalledWith(CLOSED)
   })
 })

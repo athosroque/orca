@@ -6,7 +6,10 @@ import {
   structuredAgentSessionCatalogScopeOwned
 } from '../options/structured-agent-session-catalog-reads'
 import { revealStructuredAgentSession } from './structured-agent-session-reveal'
-import { readStructuredAgentSessionLiveModel } from './structured-agent-session-live-model'
+import {
+  readStructuredAgentSessionLiveModel,
+  readStructuredAgentSessionLiveModelEffort
+} from './structured-agent-session-live-model'
 import { scheduleOpenStructuredAgentSessionAtRestHistory } from './structured-agent-session-at-rest-history-refresh'
 import type { StructuredAgentSessionConversations } from './structured-agent-session-conversations'
 import { hostStructuredAgentSessionCurrentWork } from '../observations/structured-agent-session-host-current-work'
@@ -136,6 +139,8 @@ export function createStructuredAgentSessionConversationReads(context: () => Rea
 
     readModelCatalog,
     liveModel: (sessionId: string) => readStructuredAgentSessionLiveModel(context(), sessionId),
+    liveModelAndEffort: (sessionId: string) =>
+      readStructuredAgentSessionLiveModelEffort(context(), sessionId),
     attentionReads: {
       workspace: async (
         location: AgentSessionExecutionLocation

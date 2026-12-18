@@ -173,6 +173,7 @@ describe('useMobileNativeChatMentionBotMenu', () => {
       lastAsked: null,
       lastSaid: null,
       model: null,
+      effort: null,
       self: false,
       closed: false
     }
