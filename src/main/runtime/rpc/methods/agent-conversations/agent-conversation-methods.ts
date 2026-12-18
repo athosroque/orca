@@ -77,10 +77,12 @@ export const AGENT_CONVERSATION_METHODS = [
         ? chat.model
         : (places.find((place) => place.model !== null)?.model ?? null)
       const effort = chat ? chat.effort : null
+      const effortSource = chat ? chat.effortSource : null
       if (resolved.kind === 'chat') {
         for (const place of places) {
           place.model = model
           place.effort = effort
+          place.effortSource = effortSource
         }
       }
       return {
@@ -88,6 +90,7 @@ export const AGENT_CONVERSATION_METHODS = [
         kind: resolved.kind,
         model,
         effort,
+        effortSource,
         places
       }
     }

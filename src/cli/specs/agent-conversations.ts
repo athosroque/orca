@@ -14,7 +14,7 @@ export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
       'To see which agent CLIs are installed and can be launched, use `orca agent installed`.',
       'Agents on other hosts are not listed here; the output names those hosts and the `--environment` that lists them.',
       'A finished terminal agent stays listed as done while asleep, even after Orca restarts, unless it was reopened and slept again before doing anything new. An agent put to sleep mid-turn is not listed. After reopening, a terminal agent reappears only once it reports to Orca (for Codex, on its next turn). `orca agent read <id>` still reads it, except a sleeping WSL agent on Windows.',
-      "--json includes each chat's current `model` and `effort` (both null when unknown; terminal agents report effort null)."
+      "--json includes each chat's current `model` and `effort`, plus `effortSource` (`reported` from the running agent, `default` from OpenCode's default sentinel resolved through its config, or `saved` from saved options; all null when unknown; terminal agents report effort and effortSource null)."
     ],
     examples: ['orca agent list --json', 'orca agent list --worktree active --state working']
   },
@@ -27,7 +27,7 @@ export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
     notes: [
       '<id> is the `orca_session_id:` ID from `orca agent list` or Copy Orca Session ID.',
       'An agent resumed in two panes shows both; one that is closed shows none. A listed sleeping terminal agent shows its last state and where it wakes when its workspace is reopened.',
-      "--json includes the chat's current `model` and `effort` (null when unknown); a bot can read them from `orca agent show --json` or `orca bot chats --json` and pass the model to `orca orchestration worker-start --model <id>`."
+      "--json includes the chat's current `model`, `effort` and `effortSource` (`reported`, `default` or `saved`; all null when unknown); a bot can read them from `orca agent show --json` or `orca bot chats --json` and pass the model to `orca orchestration worker-start --model <id>`."
     ],
     examples: ['orca agent show orca_session_id:3540ecf3-47c3-4876-b825-81bf5d6b3595 --json']
   },

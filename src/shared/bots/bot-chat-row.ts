@@ -1,3 +1,4 @@
+import type { AgentConversationEffortSource } from '../agent-conversations/agent-conversation-contracts'
 import type { BotHomeOf } from './bot-home-of'
 
 /** How a chat is printed and named in `--chat`; `--chat` takes it with or without the prefix. */
@@ -14,6 +15,8 @@ export type BotChatRow = {
   model: string | null
   /** The chat's current reasoning effort when the running agent reports one, or saved effort; null when unknown or from an older host. */
   effort: string | null
+  /** Where `effort` came from; null when effort is null or from an older host. */
+  effortSource: AgentConversationEffortSource | null
   /** A Home Chat: its owner's, which `--to bot:<name>` without --chat reaches, or a teammate's. */
   home: boolean
   /** Whose Home Chat it is; absent for any other chat, and from older hosts. */

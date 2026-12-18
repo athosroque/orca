@@ -17,6 +17,10 @@ type ModelEffortState = {
   variants?: Map<string, boolean>
   reasoning?: string[]
 }
+type ModelDefaultEffortState = {
+  variantDefault?: string
+  modelLevel?: string
+}
 
 const isRec = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -114,6 +118,64 @@ function collectProviderEfforts(
   }
 }
 
+function reasoningEffortValue(config: Record<string, unknown>): string | undefined {
+  const options = isRec(config.options) ? config.options : null
+  const fromOptions =
+    options && isValidEffort(options.reasoningEffort) ? options.reasoningEffort.trim() : undefined
+  return (
+    fromOptions ??
+    (isValidEffort(config.reasoningEffort) ? config.reasoningEffort.trim() : undefined)
+  )
+}
+
+function defaultVariantConfig(variants: unknown): Record<string, unknown> | null {
+  if (Array.isArray(variants)) {
+    const entry = variants.find(
+      (item): item is Record<string, unknown> => isRec(item) && item.id === OPENCODE_DEFAULT_VARIANT
+    )
+    return entry ?? null
+  }
+  if (!isRec(variants)) {
+    return null
+  }
+  const variant = variants[OPENCODE_DEFAULT_VARIANT]
+  return isRec(variant) ? variant : null
+}
+
+function collectProviderDefaultEfforts(
+  providers: unknown,
+  models: Map<string, ModelDefaultEffortState>
+): void {
+  if (!isRec(providers)) {
+    return
+  }
+  for (const [providerId, provider] of Object.entries(providers)) {
+    if (!providerId || !isRec(provider) || !isRec(provider.models)) {
+      continue
+    }
+    for (const [modelKey, raw] of Object.entries(provider.models)) {
+      if (!modelKey || !isRec(raw)) {
+        continue
+      }
+      const id = `${providerId}/${modelKey}`
+      const state = models.get(id) ?? {}
+      const variant = defaultVariantConfig(raw.variants)
+      const variantEffort = variant ? reasoningEffortValue(variant) : undefined
+      const modelEffort = reasoningEffortValue(raw)
+      if (variantEffort === undefined && modelEffort === undefined) {
+        continue
+      }
+      if (variantEffort !== undefined) {
+        state.variantDefault = variantEffort
+      }
+      if (modelEffort !== undefined) {
+        state.modelLevel = modelEffort
+      }
+      models.set(id, state)
+    }
+  }
+}
+
 async function readConfigText(path: string): Promise<string | null> {
   const opened = await openLocalRegularFile(path).catch(() => null)
   if (!opened) {
@@ -132,30 +194,44 @@ async function readConfigText(path: string): Promise<string | null> {
   }
 }
 
-/** Reads per-model effort menus declared in OpenCode 1.x/2.x config files and inline config. */
-export async function readOpenCodeConfigModelEfforts(input: {
+type ConfigInput = {
   env: Readonly<Record<string, string>>
   homePath: string
   directory: string
   configFiles?: ReadonlyMap<string, Buffer>
-}): Promise<ReadonlyMap<string, AgentSessionOptionChoice[]>> {
+}
+
+async function readConfigTexts(input: ConfigInput): Promise<string[]> {
   const inline = input.env.OPENCODE_CONFIG_CONTENT?.trim()
   if (input.configFiles && input.configFiles.size === 0 && !inline) {
-    return new Map()
+    return []
   }
   const texts = input.configFiles
     ? openCodeModelConfigFiles(input).map(
         (file) => input.configFiles?.get(file)?.toString('utf8') ?? null
       )
     : await Promise.all(openCodeModelConfigFiles(input).map(readConfigText))
+  return (inline ? [...texts, inline] : texts).filter((text): text is string => Boolean(text))
+}
+
+function configsInEffortOrder(input: ConfigInput): Promise<Record<string, unknown>[]> {
+  return readConfigTexts(input).then((texts) =>
+    texts.flatMap((text) => {
+      const config = parseJsoncObject(text)
+      return config ? [config] : []
+    })
+  )
+}
+
+/** Reads per-model effort menus declared in OpenCode 1.x/2.x config files and inline config. */
+export async function readOpenCodeConfigModelEfforts(
+  input: ConfigInput
+): Promise<ReadonlyMap<string, AgentSessionOptionChoice[]>> {
   const states = new Map<string, ModelEffortState>()
   const custom = new Set<string>()
-  for (const text of inline ? [...texts, inline] : texts) {
-    const config = text ? parseJsoncObject(text) : null
-    if (config) {
-      collectProviderEfforts(config.provider, states, custom)
-      collectProviderEfforts(config.providers, states, custom)
-    }
+  for (const config of await configsInEffortOrder(input)) {
+    collectProviderEfforts(config.provider, states, custom)
+    collectProviderEfforts(config.providers, states, custom)
   }
   const efforts = new Map<string, AgentSessionOptionChoice[]>()
   for (const [id, state] of states) {
@@ -169,6 +245,26 @@ export async function readOpenCodeConfigModelEfforts(input: {
     } else if (state.variants?.size && custom.has(state.providerId)) {
       // Built-in providers merge config variants over base levels, so leave them for ACP probing.
       efforts.set(id, enabled.length ? formatEfforts(enabled) : [])
+    }
+  }
+  return efforts
+}
+
+/** Effective reasoning effort a model's default pick runs with, declared in OpenCode config:
+ *  its `default` variant's `reasoningEffort`, else the model's own option/field. */
+export async function readOpenCodeConfigDefaultEfforts(
+  input: ConfigInput
+): Promise<ReadonlyMap<string, string>> {
+  const states = new Map<string, ModelDefaultEffortState>()
+  for (const config of await configsInEffortOrder(input)) {
+    collectProviderDefaultEfforts(config.provider, states)
+    collectProviderDefaultEfforts(config.providers, states)
+  }
+  const efforts = new Map<string, string>()
+  for (const [id, state] of states) {
+    const effort = state.variantDefault ?? state.modelLevel
+    if (effort !== undefined) {
+      efforts.set(id, effort)
     }
   }
   return efforts
