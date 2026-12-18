@@ -1,3 +1,4 @@
+import { isPluginPanelTabKey } from '../../../../../shared/plugins/frames/plugin-tab-key'
 import type { ActiveRightSidebarTab } from '../../../../../shared/ui-chrome/ui-chrome-types'
 import type { ActivityBarItem } from './activity-bar-buttons'
 
@@ -23,6 +24,10 @@ export function resolveRightSidebarEffectiveTab({
 
   const isVisible = (tab: ActiveRightSidebarTab): boolean =>
     visibleItems.some((item) => item.id === tab)
+
+  if (isPluginPanelTabKey(normalizedActiveTab) && isVisible(normalizedActiveTab)) {
+    return normalizedActiveTab
+  }
 
   if (activeFolderWorkspaceKey && rememberedFolderTab && isVisible(rememberedFolderTab)) {
     return rememberedFolderTab
