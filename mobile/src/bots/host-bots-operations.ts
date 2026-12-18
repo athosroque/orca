@@ -232,6 +232,12 @@ const botChatRowSchema = z.looseObject({
   lastActivityAt: z.number(),
   lastAsked: z.string().nullable(),
   lastSaid: z.string().nullable(),
+  model: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null)
+    .catch(null),
   home: z.boolean(),
   self: z.boolean(),
   closed: z.boolean(),

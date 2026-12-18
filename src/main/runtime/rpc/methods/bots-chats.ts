@@ -3,6 +3,11 @@ import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
 // last ask and send it `--chat <id>`.
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotChatRow } from '../../../../shared/bots/bot-chat-row'
+import {
+  AGENT_MODEL_MAX_LENGTH,
+  normalizeOptionalField
+} from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
+import { readChatModel } from '../../agent-conversations/agent-conversation-model'
 import { botHomeRoots, type BotHomeOf } from '../../../../shared/bots/bot-home-of'
 import type { AgentSessionConversationView } from '../../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { BotRosterEntry } from '../../../../shared/bot-roster'
@@ -182,7 +187,20 @@ export async function readBotChats(
   await ensurePersistedStructuredAgentSessionHostUnlessRefused(() =>
     runtime.ensureStructuredAgentSessionHost()
   ).catch(() => undefined)
-  return readBotChatsNow(runtime, bot, callerSessionId, all)
+  const rows = readBotChatsNow(runtime, bot, callerSessionId, all)
+  const store = readAgentSessionRecordStore()
+  await Promise.all(
+    rows.map(async (row) => {
+      if (row.closed) {
+        return
+      }
+      const model = await readChatModel({ store, sessionId: row.id })
+      if (model !== null) {
+        row.model = model
+      }
+    })
+  )
+  return rows
 }
 
 /** Bind a wait to the stable chat address even when its caller is a /clear successor. */
@@ -256,6 +274,7 @@ export function botChatRecordRow(
     lastActivityAt: turn?.at ?? record.updatedAt,
     lastAsked: turn?.prompt ?? null,
     lastSaid: turn?.reply ?? null,
+    model: normalizeOptionalField(record.options?.model, AGENT_MODEL_MAX_LENGTH) ?? null,
     home: homeOf !== undefined,
     ...(homeOf ? { homeOf } : {})
   }

@@ -19,6 +19,8 @@ export type AgentConversationRow = {
   paneKey: string
   title: string | null
   lastAssistantMessage: string | null
+  /** The current model (`currentModelId`) of a chat, or the hook-reported model of a terminal agent; null when unknown or from an older host. */
+  model: string | null
   updatedAt: number
 }
 
@@ -32,6 +34,8 @@ export type AgentListResult = {
 export type AgentShowResult = {
   orcaSessionId: string
   kind: AgentConversationKind
+  /** The chat's current model (`currentModelId`), or the terminal agent's hook-reported model; null when unknown. */
+  model: string | null
   /** Open places, each with the same title and last reply as its `list` row. */
   places: AgentConversationRow[]
 }
