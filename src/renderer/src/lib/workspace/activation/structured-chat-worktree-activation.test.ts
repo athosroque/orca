@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
+import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { useAppStore } from '@/store'
+import { acceptedAgentStatuses } from '@/store/slices/agent-status/status-ownership/accepted-agent-statuses'
 import { makeTab } from '@/store/terminals/testing/terminal-tab.test-fixture'
 import { makeWorktree } from '@/store/slices/worktrees/worktree.test-fixture'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
@@ -9,7 +12,10 @@ import { activateAndRevealWorktreeWithOutcome } from './worktree-activation'
 const REPO_ID = 'repo-1'
 const WORKTREE_ID = `${REPO_ID}::/tmp/wt`
 const TERMINAL_TAB_ID = 'term-1'
+const SETUP_TAB_ID = 'term-setup'
 const CHAT_TAB_ID = 'structured-agent-session-chat-1'
+const WORKER_SESSION_ID = '08e83e77-bf79-43ac-bc49-1877ccc7a584'
+const WORKER_CHAT_TAB_ID = `structured-agent-session-${WORKER_SESSION_ID}`
 const GROUP_ID = 'group-1'
 
 function seededTabs(includeTerminal: boolean, includeChat: boolean): Tab[] {
@@ -83,6 +89,98 @@ function seedWorktree(options: {
   })
 }
 
+function seedLiveWorkerWorktree(workerState: AgentStatusEntry['state']): void {
+  const terminal: Tab = {
+    id: TERMINAL_TAB_ID,
+    entityId: TERMINAL_TAB_ID,
+    groupId: GROUP_ID,
+    worktreeId: WORKTREE_ID,
+    executionHostId: LOCAL_EXECUTION_HOST_ID,
+    contentType: 'terminal',
+    label: 'Terminal 1',
+    customLabel: null,
+    color: null,
+    sortOrder: 0,
+    createdAt: 1,
+    lastFocusedAt: 500
+  }
+  const setup: Tab = {
+    id: SETUP_TAB_ID,
+    entityId: SETUP_TAB_ID,
+    groupId: GROUP_ID,
+    worktreeId: WORKTREE_ID,
+    executionHostId: LOCAL_EXECUTION_HOST_ID,
+    contentType: 'terminal',
+    label: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    customLabel: 'Configuração',
+    color: null,
+    sortOrder: 1,
+    createdAt: 2
+  }
+  const chat: Tab = {
+    id: WORKER_CHAT_TAB_ID,
+    entityId: WORKER_SESSION_ID,
+    groupId: GROUP_ID,
+    worktreeId: WORKTREE_ID,
+    executionHostId: LOCAL_EXECUTION_HOST_ID,
+    contentType: 'agent-session',
+    label: 'Team Flow Cockpit: Kanban Opcao 1 (item 130)',
+    customLabel: null,
+    color: null,
+    sortOrder: 2,
+    createdAt: 3,
+    agentSessionAgent: 'opencode'
+  }
+  const paneKey = chatPaneKey(WORKER_SESSION_ID)
+  const status: AgentStatusEntry = {
+    paneKey,
+    state: workerState,
+    prompt: 'Continue a tarefa',
+    stateStartedAt: 100,
+    updatedAt: 100,
+    stateHistory: [],
+    worktreeId: WORKTREE_ID,
+    tabId: WORKER_CHAT_TAB_ID,
+    agentType: 'opencode',
+    structuredHostOwned: true
+  }
+  useAppStore.setState({
+    activeView: 'terminal',
+    activeRepoId: REPO_ID,
+    activeWorktreeId: null,
+    worktreesByRepo: { [REPO_ID]: [makeWorktree({ id: WORKTREE_ID, repoId: REPO_ID })] },
+    tabsByWorktree: {
+      [WORKTREE_ID]: [
+        makeTab({ id: TERMINAL_TAB_ID, worktreeId: WORKTREE_ID, ptyId: 'pty-1' }),
+        makeTab({ id: SETUP_TAB_ID, worktreeId: WORKTREE_ID, ptyId: 'pty-2' })
+      ]
+    },
+    ptyIdsByTabId: { [TERMINAL_TAB_ID]: ['pty-1'], [SETUP_TAB_ID]: ['pty-2'] },
+    terminalLayoutsByTabId: {},
+    unifiedTabsByWorktree: { [WORKTREE_ID]: [terminal, setup, chat] },
+    groupsByWorktree: {
+      [WORKTREE_ID]: [
+        {
+          id: GROUP_ID,
+          worktreeId: WORKTREE_ID,
+          activeTabId: TERMINAL_TAB_ID,
+          tabOrder: [TERMINAL_TAB_ID, SETUP_TAB_ID, WORKER_CHAT_TAB_ID],
+          recentTabIds: [TERMINAL_TAB_ID]
+        }
+      ]
+    },
+    layoutByWorktree: { [WORKTREE_ID]: { type: 'leaf', groupId: GROUP_ID } },
+    activeGroupIdByWorktree: { [WORKTREE_ID]: GROUP_ID },
+    activeTabId: TERMINAL_TAB_ID,
+    activeTabType: 'terminal',
+    activeTabIdByWorktree: { [WORKTREE_ID]: TERMINAL_TAB_ID },
+    activeTabTypeByWorktree: { [WORKTREE_ID]: 'terminal' },
+    everActivatedWorktreeIds: new Set([WORKTREE_ID]),
+    agentStatusByPaneKey: acceptedAgentStatuses([[paneKey, status]]),
+    revealWorktreeInSidebar: vi.fn()
+  })
+}
+
 describe('worktree activation with a running structured chat', () => {
   beforeEach(() => {
     useAppStore.setState(useAppStore.getInitialState(), true)
@@ -146,6 +244,60 @@ describe('worktree activation with a running structured chat', () => {
 
     const state = useAppStore.getState()
     expect(state.activeTabType).toBe('terminal')
+    expect(state.groupsByWorktree[WORKTREE_ID]?.[0]?.activeTabId).toBe(TERMINAL_TAB_ID)
+  })
+
+  it.each(['working', 'blocked', 'waiting'] as const)(
+    'focuses the live structured worker chat over setup terminals when the worker is %s',
+    (workerState) => {
+      seedLiveWorkerWorktree(workerState)
+
+      const outcome = activateAndRevealWorktreeWithOutcome(WORKTREE_ID, {
+        executionHostId: LOCAL_EXECUTION_HOST_ID,
+        notifyHostRuntime: false,
+        fromOwnerRouting: true
+      })
+
+      expect(outcome).toHaveProperty('opened')
+      const state = useAppStore.getState()
+      expect(state.activeWorktreeId).toBe(WORKTREE_ID)
+      expect(state.activeTabType).toBe('agent-session')
+      expect(state.getActiveTab(WORKTREE_ID)?.id).toBe(WORKER_CHAT_TAB_ID)
+      expect(state.activeTabTypeByWorktree[WORKTREE_ID]).toBe('agent-session')
+      expect(state.groupsByWorktree[WORKTREE_ID]?.[0]?.activeTabId).toBe(WORKER_CHAT_TAB_ID)
+      expect(state.tabsByWorktree[WORKTREE_ID]?.map((tab) => tab.id)).toEqual([
+        TERMINAL_TAB_ID,
+        SETUP_TAB_ID
+      ])
+    }
+  )
+
+  it('focuses the live structured worker chat when opened from the sidebar', () => {
+    seedLiveWorkerWorktree('working')
+
+    activateAndRevealWorktreeWithOutcome(WORKTREE_ID, {
+      navigationIntent: 'user-open',
+      showWorkspaceList: true,
+      revealInSidebar: false,
+      executionHostId: LOCAL_EXECUTION_HOST_ID
+    })
+
+    const state = useAppStore.getState()
+    expect(state.activeTabType).toBe('agent-session')
+    expect(state.getActiveTab(WORKTREE_ID)?.id).toBe(WORKER_CHAT_TAB_ID)
+    expect(state.groupsByWorktree[WORKTREE_ID]?.[0]?.activeTabId).toBe(WORKER_CHAT_TAB_ID)
+  })
+
+  it('keeps the remembered terminal when the structured worker finished', () => {
+    seedLiveWorkerWorktree('done')
+
+    activateAndRevealWorktreeWithOutcome(WORKTREE_ID, {
+      executionHostId: LOCAL_EXECUTION_HOST_ID
+    })
+
+    const state = useAppStore.getState()
+    expect(state.activeTabType).toBe('terminal')
+    expect(state.getActiveTab(WORKTREE_ID)?.id).toBe(TERMINAL_TAB_ID)
     expect(state.groupsByWorktree[WORKTREE_ID]?.[0]?.activeTabId).toBe(TERMINAL_TAB_ID)
   })
 })
