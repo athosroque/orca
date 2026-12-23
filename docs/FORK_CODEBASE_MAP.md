@@ -60,7 +60,7 @@ Escopo: PRs próprios `#2` a `#9` e os pontos de entrada de CLI/RPC usados pelo 
 - Validação de Electron sempre em dev isolado antes do merge; nunca caçar CDP no app instalado. Depois do swap, checar apenas versão e hash (`orca.exe --version`) ou usar `orca computer` no máximo 2 tentativas / 3 min.
 - `docs/FORK_CODEBASE_MAP.md` é arquivo exclusivo do fork para evitar conflito no sync com `stablyai/orca`.
 - No PowerShell, sempre chamar `& "C:\Users\athos\AppData\Local\Programs\orca\resources\bin\orca.exe"` em vez de depender de `orca` no PATH.
-- Reaplicação/sync usa worktree temporária e branch `athosroque/sync-upstream-v<versao>`; nunca faz push sem `-PushFork`; a worktree `sync-v14317` não deve ser tocada por este fluxo.
+- Reaplicação/sync usa worktree temporária e branch `athosroque/sync-upstream-v<versao>`; nunca faz push sem `-PushFork`; worktrees de outros itens em andamento ou no backlog devem ser preservadas.
 - O script termina sem alterar o Orca instalado quando a tag oficial não é encontrada, há conflito/manifesto ou os testes falham.
 - Se algo precisar rodar no Xeon, respeitar o limite de memória de 8,8 GiB.
 
